@@ -150,6 +150,11 @@ final class Reader {
       self::validateArchive($zip);
 
       $strings = self::readSharedStrings($zip);
+      $dateStyles = self::dateStyles($zip);
+      $book = self::readXml($zip, 'xl/workbook.xml');
+      $book->registerXPathNamespace('x', self::NS_MAIN);
+      $properties = $book->xpath('/x:workbook/x:workbookPr');
+      $date1904 = isset($properties[0]) && in_array((string) $properties[0]['date1904'], ['1', 'true'], TRUE);
 
       $worksheet = self::findWorksheet($zip);
 
@@ -204,6 +209,10 @@ final class Reader {
             $strings
           );
 
+          $style = (int) ($attributes['s'] ?? 0);
+          if (($type === '' || $type === 'n') && $value !== '' && isset($dateStyles[$style])) {
+            $value = self::excelDate($value, $date1904, $dateStyles[$style]);
+          }
           $row[$index] = $value;
           $cellCount++;
         }
@@ -520,6 +529,58 @@ final class Reader {
     }
 
     return $strings;
+  }
+
+  /** Identifies calendar date formats, excluding time-only and duration formats. */
+  private static function dateStyles(\ZipArchive $zip): array {
+    $doc = self::readXml($zip, 'xl/styles.xml', TRUE);
+    if ($doc === NULL) {
+      return [];
+    }
+    $doc->registerXPathNamespace('x', self::NS_MAIN);
+    $custom = [];
+    foreach ($doc->xpath('/x:styleSheet/x:numFmts/x:numFmt') ?: [] as $format) {
+      $custom[(int) $format['numFmtId']] = (string) $format['formatCode'];
+    }
+    $styles = [];
+    foreach ($doc->xpath('/x:styleSheet/x:cellXfs/x:xf') ?: [] as $index => $xf) {
+      $id = (int) $xf['numFmtId'];
+      if (isset($custom[$id])) {
+        $code = strtolower($custom[$id]);
+        // Remove quoted literals, escaped characters and bracket directives.
+        $code = preg_replace('~"[^"]*"|\\\\.|\\[[^\\]]*\\]|_.|\\*.~', '', $code);
+        if (preg_match('/[yd]/', $code)) {
+          $styles[$index] = preg_match('/[hs]/', $code) ? 'datetime' : 'date';
+        }
+      }
+      elseif ($id === 22) {
+        $styles[$index] = 'datetime';
+      }
+      elseif (in_array($id, [14, 15, 16, 17, 27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 57, 58], TRUE)) {
+        $styles[$index] = 'date';
+      }
+    }
+    return $styles;
+  }
+
+  private static function excelDate(string $value, bool $date1904, string $type): string {
+    if (!is_numeric($value) || !is_finite((float) $value) || (float) $value < 0 || (float) $value >= 2958466) {
+      throw new \RuntimeException('Invalid Excel calendar date.');
+    }
+    $serial = (float) $value;
+    $days = (int) floor($serial);
+    if (!$date1904 && $days === 60) {
+      throw new \RuntimeException('Excel serial 60 represents the nonexistent date 1900-02-29.');
+    }
+    $base = new \DateTimeImmutable($date1904 ? '1904-01-01' : ($days < 60 ? '1899-12-31' : '1899-12-30'), new \DateTimeZone('UTC'));
+    $date = $base->modify('+' . $days . ' days');
+    if ($type === 'datetime') {
+      $date = $date->modify('+' . (int) round(($serial - $days) * 86400) . ' seconds');
+    }
+    if ((int) $date->format('Y') > 9999) {
+      throw new \RuntimeException('Excel calendar date is out of range.');
+    }
+    return $date->format($type === 'datetime' ? 'Y-m-d\\TH:i:s' : 'Y-m-d');
   }
 
   private static function readCell(
