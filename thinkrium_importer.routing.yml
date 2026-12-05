@@ -1,0 +1,9 @@
+thinkrium_importer.import:
+  path: '/admin/content/thinkrium-import'
+  defaults:
+    _form: '\Drupal\thinkrium_importer\Form\ImportForm'
+    _title: 'Spreadsheet importer'
+  requirements:
+    _permission: 'administer spreadsheet imports'
+  options:
+    _admin_route: true

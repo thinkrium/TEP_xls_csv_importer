@@ -1,0 +1,4 @@
+thinkrium_importer.import:
+  title: 'Spreadsheet importer'
+  route_name: thinkrium_importer.import
+  parent: system.admin_content

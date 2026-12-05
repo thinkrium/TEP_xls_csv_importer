@@ -1,0 +1,6 @@
+thinkrium_importer.import_action:
+  route_name: thinkrium_importer.import
+  title: 'Import spreadsheet'
+  appears_on:
+    - system.admin_content
+  weight: 10

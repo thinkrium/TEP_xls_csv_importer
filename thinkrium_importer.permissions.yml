@@ -1,0 +1,6 @@
+administer spreadsheet imports:
+  title: 'Administer spreadsheet imports'
+  restrict access: true
+publish spreadsheet imports:
+  title: 'Publish spreadsheet imports'
+  restrict access: true

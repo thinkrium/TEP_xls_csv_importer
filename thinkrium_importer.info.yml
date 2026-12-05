@@ -1,0 +1,13 @@
+name: Thinkrium Data Importer
+type: module
+description: Import CSV and XLSX spreadsheets into Drupal content.
+core_version_requirement: ^11
+package: Thinkrium
+dependencies:
+  - drupal:node
+  - drupal:field
+  - drupal:file
+  - drupal:datetime
+  - drupal:views
+  - charts:charts
+  - charts:charts_chartjs
