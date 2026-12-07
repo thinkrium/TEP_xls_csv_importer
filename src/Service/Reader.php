@@ -206,7 +206,8 @@ final class Reader {
           $value = self::readCell(
             $cell,
             $type,
-            $strings
+            $strings,
+            $reference
           );
 
           $style = (int) ($attributes['s'] ?? 0);
@@ -586,7 +587,8 @@ final class Reader {
   private static function readCell(
     \SimpleXMLElement $cell,
     string $type,
-    array $strings
+    array $strings,
+    string $reference
   ): string {
 
     $cell->registerXPathNamespace(
@@ -603,8 +605,13 @@ final class Reader {
     $formulas = $cell->xpath('./x:f');
 
     if ($formulas && $value === '') {
+      // Some XLSX writers identify a formula's empty string result with
+      // t="str" but omit its empty <v> element. Keep that result blank.
+      if ($type === 'str') {
+        return '';
+      }
       throw new \RuntimeException(
-        'Formula has no cached result.'
+        'Formula in cell ' . $reference . ' has no saved result. Recalculate and save the workbook in Excel or LibreOffice, then upload it again.'
       );
     }
 

@@ -84,21 +84,26 @@ final class ViewGenerator {
     $view->save();
     return $view;
   }
-  /** Generate a separate chart using the first numeric spreadsheet column. */
+  /** Generate a separate chart using all numeric spreadsheet columns. */
   public static function createChart(View $table, string $bundle, string $label, array $fields): ?View {
-    $numeric = NULL;
+    $numeric = [];
     $category = NULL;
+    $date = NULL;
     foreach ($fields as $field) {
-      if ($numeric === NULL && in_array($field['type'], ['integer', 'decimal'], TRUE)) {
-        $numeric = $field['name'];
+      if (in_array($field['type'], ['integer', 'decimal'], TRUE)) {
+        $numeric[] = $field['name'];
+      }
+      if ($date === NULL && in_array($field['type'], ['date', 'datetime'], TRUE)) {
+        $date = $field['name'];
       }
       if ($category === NULL && $field['type'] === 'string') {
         $category = $field['name'];
       }
     }
-    if ($numeric === NULL) {
+    if (!$numeric) {
       return NULL;
     }
+    $category = $date ?? $category;
     $id = $table->id() . '_chart';
     $path = 'workbooks/' . $bundle . '/chart';
     if (View::load($id)) {
@@ -118,15 +123,28 @@ final class ViewGenerator {
       $category = 'title';
       $handlers['title'] = ['id' => 'title', 'table' => 'node_field_data', 'field' => 'title', 'plugin_id' => 'field', 'label' => 'Title', 'type' => 'string', 'settings' => ['link_to_entity' => FALSE]];
     }
-    $options['fields'] = [$category => $handlers[$category], $numeric => $handlers[$numeric]];
-    $options['fields'][$numeric]['settings'] = ['thousand_separator' => '', 'prefix_suffix' => FALSE] + ($handlers[$numeric]['type'] === 'number_decimal' ? ['decimal_separator' => '.', 'scale' => 6] : []);
+    $options['fields'] = $handlers;
+    foreach ($numeric as $name) {
+      $options['fields'][$name]['settings'] = ['thousand_separator' => '', 'prefix_suffix' => FALSE] + ($handlers[$name]['type'] === 'number_decimal' ? ['decimal_separator' => '.', 'scale' => 6] : []);
+    }
+    if ($date !== NULL) {
+      $data = Views::viewsData()->get($handlers[$date]['table']);
+      $sortField = $date . '_value';
+      if (!isset($data[$sortField]['sort'])) {
+        $sortField = $handlers[$date]['field'];
+      }
+      if (isset($data[$sortField]['sort']['id'])) {
+        $options['sorts'] = [$sortField => ['id' => $sortField, 'table' => $handlers[$date]['table'], 'field' => $sortField, 'plugin_id' => $data[$sortField]['sort']['id'], 'order' => 'ASC']] + $options['sorts'];
+      }
+      $options['fields'][$date]['settings'] = ['timezone_override' => '', 'format_type' => 'medium'];
+    }
     $options['title'] = $label . ' chart';
-    $options['pager'] = ['type' => 'some', 'options' => ['items_per_page' => 100, 'offset' => 0]];
+    $options['pager'] = ['type' => 'none', 'options' => ['offset' => 0]];
     // Use the complete settings structure exported from Drupal Charts.
     $settings = json_decode(<<<'JSON'
 {
   "library": "chartjs",
-  "type": "column",
+  "type": "line",
   "fields": {
     "label": "",
     "stacking": false,
@@ -205,16 +223,23 @@ final class ViewGenerator {
 JSON
     , TRUE, 512, JSON_THROW_ON_ERROR);
     $settings['fields']['label'] = $category;
-    foreach ([$category, $numeric] as $index => $name) {
+    $palette = ['#006fb0', '#f07c33', '#579b17', '#7643b6', '#c43c55', '#008b8b', '#8b6914', '#342e9c'];
+    $series = 0;
+    foreach (array_keys($handlers) as $index => $name) {
+      $enabled = in_array($name, $numeric, TRUE);
+      $color = $enabled ? ($palette[$series] ?? sprintf('#%06x', (0x3579bd + $series * 0x9e3779) & 0xffffff)) : '#777777';
+      if ($enabled) { $series++; }
       $settings['fields']['data_providers'][$name] = [
-        'enabled' => $name === $numeric, 'color' => '#006fb0', 'weight' => $index,
+        'enabled' => $enabled, 'color' => $color, 'weight' => $index,
       ];
       $settings['plot_lines']['sources'][$name] = [
         'enabled' => FALSE, 'orientation' => 'horizontal', 'color' => '#000000',
         'label_text' => '', 'weight' => $index,
       ];
     }
-    $options['fields'][$category]['settings']['link_to_entity'] = FALSE;
+    if ($date === NULL) {
+      $options['fields'][$category]['settings']['link_to_entity'] = FALSE;
+    }
     $options['style'] = ['type' => 'chart', 'options' => [
       'grouping' => [], 'chart_settings' => $settings,
     ]];
@@ -223,7 +248,7 @@ JSON
     $dependencies['module'] = array_values(array_unique(array_merge($dependencies['module'] ?? [], ['charts', 'charts_chartjs'])));
     $chart = View::create([
       'id' => $id, 'label' => $label . ' chart', 'status' => TRUE,
-      'description' => 'Automatically generated chart of the first numeric spreadsheet column.',
+      'description' => 'Automatically generated chart of all numeric spreadsheet columns.',
       'tag' => 'Thinkrium workbook', 'base_table' => 'node_field_data', 'base_field' => 'nid',
       'dependencies' => $dependencies, 'display' => $displays,
     ]);
